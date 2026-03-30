@@ -1,0 +1,42 @@
+html, body {
+    height: 100%;
+}
+
+app {
+    display: block;
+    height: 100%;
+}
+
+.header-logo {
+    flex-shrink: 0;
+    background-color: currentColor;
+    -webkit-mask: url('../images/Logo.svg');
+    mask: url('../images/Logo.svg');
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+    width: 28px;
+    height: 24px;
+}
+
+#blazor-error-ui {
+    background: inherit;
+    bottom: 0;
+    display: none;
+    position: fixed;
+    width: 100%;
+    height: 100%;
+    z-index: 100001;
+}
+
+/* Hide DevExpress Trial Message */
+.dx-blazor-reporting-trial-message,
+.dxd-warning-message,
+[class^="dxd-warning-message"],
+div[style*="background-color: rgb(255, 126, 0)"],
+div[style*="background-color: #ff7e00"],
+div[style*="z-index: 999999"],
+div[style*="z-index: 2147483647"] {
+    display: none !important;
+}

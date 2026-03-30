@@ -1,0 +1,185 @@
+@page "/import-students"
+@using DevExpress.ExpressApp
+@using ICTU.StudentAssessment.Module.BusinessObjects
+@inject IObjectSpaceFactory ObjectSpaceFactory
+@inject NavigationManager Nav
+
+<div class="import-page">
+    <div class="import-header">
+        <h2>📥 Import Danh sách Sinh viên</h2>
+        <p>Upload file CSV hoặc dán nội dung trực tiếp vào ô bên dưới.</p>
+        <a class="btn-back" href="javascript:history.back()">← Quay lại</a>
+    </div>
+
+    <!-- Format guide -->
+    <div class="format-guide">
+        <h4>📋 Định dạng CSV yêu cầu:</h4>
+        <code>StudentCode,FullName,Email,ClassName,Phone,Gender,YearOfAdmission</code>
+        <p>Ví dụ:</p>
+        <pre>SV001,Nguyễn Văn A,nva@ictu.edu.vn,CNTT17A,0912345678,Nam,2024
+SV002,Trần Thị B,ttb@ictu.edu.vn,CNTT17B,0923456789,Nữ,2024</pre>
+    </div>
+
+    <!-- File upload -->
+    <div class="upload-section">
+        <label class="file-drop-zone" for="csvFile">
+            📂 Kéo thả file CSV vào đây, hoặc click để chọn
+            <InputFile id="csvFile" OnChange="HandleFileSelected" accept=".csv,.txt" />
+        </label>
+        @if (!string.IsNullOrEmpty(_fileName))
+        {
+            <p class="file-name">📄 File: <strong>@_fileName</strong></p>
+        }
+    </div>
+
+    <!-- Manual paste -->
+    <div class="paste-section">
+        <label>✏️ Hoặc dán nội dung CSV trực tiếp (không cần header):</label>
+        <textarea @bind="_csvContent" rows="10" placeholder="SV001,Nguyễn Văn A,nva@ictu.edu.vn,CNTT17A,0912345678,Nam,2024&#10;..."></textarea>
+    </div>
+
+    <!-- Options -->
+    <div class="import-options">
+        <label><input type="checkbox" @bind="_skipDuplicates" /> Bỏ qua sinh viên đã tồn tại (theo mã SV)</label>
+        <label><input type="checkbox" @bind="_hasHeader" /> Dòng đầu là tiêu đề (bỏ qua)</label>
+    </div>
+
+    <!-- Execute -->
+    <div class="import-actions">
+        <button class="btn-preview" @onclick="Preview" disabled="@(_csvContent.Length < 3)">👁 Xem trước</button>
+        <button class="btn-import" @onclick="ExecuteImport" disabled="@(_importing || _csvContent.Length < 3)">
+            @(_importing ? "⏳ Đang import..." : "📤 Import ngay")
+        </button>
+    </div>
+
+    <!-- Preview table -->
+    @if (_previewRows.Any())
+    {
+        <div class="preview-table">
+            <h4>👁 Xem trước (@_previewRows.Count dòng)</h4>
+            <table>
+                <thead><tr><th>Mã SV</th><th>Họ tên</th><th>Email</th><th>Lớp</th><th>SĐT</th><th>Giới tính</th><th>Năm</th></tr></thead>
+                <tbody>
+                    @foreach (var r in _previewRows.Take(10))
+                    {
+                        <tr class="@(r.IsValid ? "" : "row-error")">
+                            <td>@r.Code</td><td>@r.Name</td><td>@r.Email</td>
+                            <td>@r.Class</td><td>@r.Phone</td><td>@r.Gender</td><td>@r.Year</td>
+                        </tr>
+                    }
+                    @if (_previewRows.Count > 10)
+                    {
+                        <tr><td colspan="7" class="more-rows">... và @(_previewRows.Count - 10) dòng nữa</td></tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    <!-- Result -->
+    @if (!string.IsNullOrEmpty(_resultMsg))
+    {
+        <div class="result-box @(_hasError ? "error" : "success")">@_resultMsg</div>
+    }
+</div>
+
+@code {
+    private string _csvContent = "";
+    private string _fileName = "";
+    private bool _skipDuplicates = true;
+    private bool _hasHeader = false;
+    private bool _importing = false;
+    private bool _hasError = false;
+    private string _resultMsg = "";
+    private List<StudentRow> _previewRows = new();
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        _fileName = e.File.Name;
+        using var reader = new System.IO.StreamReader(e.File.OpenReadStream(maxAllowedSize: 5_000_000));
+        _csvContent = await reader.ReadToEndAsync();
+        Preview();
+    }
+
+    private void Preview()
+    {
+        _previewRows = ParseRows(_csvContent);
+        StateHasChanged();
+    }
+
+    private List<StudentRow> ParseRows(string csv)
+    {
+        var rows = new List<StudentRow>();
+        var lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        int start = _hasHeader ? 1 : 0;
+        for (int i = start; i < lines.Length; i++)
+        {
+            var cols = lines[i].Trim().Split(',');
+            var row = new StudentRow
+            {
+                Code   = cols.Length > 0 ? cols[0].Trim() : "",
+                Name   = cols.Length > 1 ? cols[1].Trim() : "",
+                Email  = cols.Length > 2 ? cols[2].Trim() : "",
+                Class  = cols.Length > 3 ? cols[3].Trim() : "",
+                Phone  = cols.Length > 4 ? cols[4].Trim() : "",
+                Gender = cols.Length > 5 ? cols[5].Trim() : "",
+                Year   = cols.Length > 6 ? (int.TryParse(cols[6].Trim(), out var y) ? y : DateTime.Now.Year) : DateTime.Now.Year,
+                IsValid = cols.Length >= 2
+            };
+            rows.Add(row);
+        }
+        return rows;
+    }
+
+    private async Task ExecuteImport()
+    {
+        _importing = true; _resultMsg = ""; StateHasChanged();
+        await Task.Yield();
+        try
+        {
+            var rows = ParseRows(_csvContent);
+            using var os = ObjectSpaceFactory.CreateObjectSpace(typeof(Student));
+            var existing = _skipDuplicates
+                ? os.GetObjects<Student>().Select(s => s.StudentCode).ToHashSet()
+                : new HashSet<string>();
+
+            int added = 0, skipped = 0;
+            foreach (var r in rows.Where(r => r.IsValid))
+            {
+                if (_skipDuplicates && existing.Contains(r.Code)) { skipped++; continue; }
+                var s = os.CreateObject<Student>();
+                s.StudentCode       = r.Code;
+                s.FullName          = r.Name;
+                s.Email             = r.Email;
+                s.ClassName         = r.Class;
+                s.Phone             = r.Phone;
+                s.Gender            = r.Gender;
+                s.YearOfAdmission   = r.Year;
+                s.IsActive          = true;
+                s.CreatedDate       = DateTime.Now;
+                added++;
+            }
+            os.CommitChanges();
+            _hasError  = false;
+            _resultMsg = $"✅ Import thành công! Đã thêm {added} sinh viên. Bỏ qua {skipped} trùng lặp.";
+        }
+        catch (Exception ex)
+        {
+            _hasError  = true;
+            _resultMsg = $"❌ Lỗi: {ex.Message}";
+        }
+        finally { _importing = false; StateHasChanged(); }
+    }
+
+    private record StudentRow
+    {
+        public string Code { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string Email { get; init; } = "";
+        public string Class { get; init; } = "";
+        public string Phone { get; init; } = "";
+        public string Gender { get; init; } = "";
+        public int Year { get; init; }
+        public bool IsValid { get; init; }
+    }
+}

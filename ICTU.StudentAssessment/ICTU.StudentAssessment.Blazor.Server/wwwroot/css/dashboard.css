@@ -1,0 +1,206 @@
+/* ═══════════════════════════════════════════════════════════════
+   Lecturer Dashboard — Modern LMS-style UI
+   Inspired by lms.ictu.edu.vn design language
+═══════════════════════════════════════════════════════════════ */
+
+/* ── Layout ────────────────────────────────────────────────── */
+.lecturer-dashboard {
+    font-family: 'Inter', 'Segoe UI', sans-serif;
+    padding: 24px;
+    background: #f0f4f8;
+    min-height: 100vh;
+    color: #1e293b;
+}
+
+/* ── Header ────────────────────────────────────────────────── */
+.dashboard-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 28px;
+    padding: 20px 24px;
+    background: linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%);
+    border-radius: 16px;
+    color: white;
+    box-shadow: 0 4px 20px rgba(59,130,246,0.3);
+}
+.dashboard-header h2 { margin: 0; font-size: 1.5rem; font-weight: 700; }
+.dashboard-header p  { margin: 4px 0 0; opacity: 0.8; font-size: 0.9rem; }
+.current-time { font-size: 1.1rem; font-weight: 600; opacity: 0.9; }
+
+/* ── Stat Cards ────────────────────────────────────────────── */
+.stat-cards {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 16px;
+    margin-bottom: 32px;
+}
+@media (max-width: 900px) { .stat-cards { grid-template-columns: repeat(2, 1fr); } }
+
+.stat-card {
+    background: white;
+    border-radius: 14px;
+    padding: 20px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    border-top: 4px solid transparent;
+    transition: transform .2s, box-shadow .2s;
+}
+.stat-card:hover { transform: translateY(-3px); box-shadow: 0 8px 24px rgba(0,0,0,0.1); }
+.stat-card.blue  { border-top-color: #3b82f6; }
+.stat-card.orange{ border-top-color: #f59e0b; }
+.stat-card.red   { border-top-color: #ef4444; }
+.stat-card.green { border-top-color: #10b981; }
+.stat-icon  { font-size: 2rem; margin-bottom: 8px; }
+.stat-value { font-size: 2.2rem; font-weight: 800; line-height: 1; }
+.stat-label { font-size: 0.82rem; color: #64748b; margin-top: 6px; }
+
+/* ── Section Title ─────────────────────────────────────────── */
+.section-title {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin: 24px 0 14px;
+}
+.section-title h3 { margin: 0; font-size: 1.15rem; font-weight: 700; color: #1e293b; }
+.see-all { font-size: 0.85rem; color: #3b82f6; cursor: pointer; font-weight: 600; }
+.see-all:hover { text-decoration: underline; }
+
+/* ── Course Grid ───────────────────────────────────────────── */
+.course-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 18px;
+    margin-bottom: 32px;
+}
+.course-card {
+    background: white;
+    border-radius: 14px;
+    overflow: hidden;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+    transition: transform .2s, box-shadow .2s;
+    cursor: pointer;
+}
+.course-card:hover { transform: translateY(-4px); box-shadow: 0 12px 28px rgba(0,0,0,0.12); }
+.course-card-header {
+    height: 80px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 12px;
+}
+.course-code {
+    background: rgba(255,255,255,0.25);
+    color: white;
+    padding: 4px 12px;
+    border-radius: 20px;
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 1px;
+}
+.course-card-body { padding: 14px 16px 8px; }
+.course-card-body h4 {
+    margin: 0 0 4px;
+    font-size: 0.95rem;
+    font-weight: 700;
+    color: #1e293b;
+    line-height: 1.3;
+}
+.course-semester { font-size: 0.78rem; color: #94a3b8; margin: 0 0 10px; }
+.course-stats { display: flex; gap: 12px; font-size: 0.78rem; color: #64748b; }
+.course-card-footer {
+    padding: 10px 16px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border-top: 1px solid #f1f5f9;
+    margin-top: 8px;
+}
+.btn-ai {
+    background: linear-gradient(135deg, #6366f1, #8b5cf6);
+    color: white;
+    border: none;
+    border-radius: 20px;
+    padding: 5px 12px;
+    font-size: 0.76rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity .2s, transform .1s;
+}
+.btn-ai:hover { opacity: 0.85; transform: scale(1.03); }
+.course-status { font-size: 0.72rem; font-weight: 600; }
+.course-status.active  { color: #10b981; }
+.course-status.inactive{ color: #94a3b8; }
+
+/* ── Recent Assessments Table ──────────────────────────────── */
+.recent-assessments { background: white; border-radius: 14px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
+.assessment-row {
+    display: grid;
+    grid-template-columns: 2fr 1.5fr 1fr 0.5fr;
+    padding: 12px 18px;
+    font-size: 0.88rem;
+    border-bottom: 1px solid #f1f5f9;
+    align-items: center;
+    transition: background .1s;
+}
+.assessment-row:hover { background: #f8fafc; }
+.a-title { font-weight: 600; color: #1e293b; }
+.a-course { color: #64748b; }
+.a-status { font-size: 0.78rem; }
+.a-date { color: #94a3b8; text-align: right; }
+
+/* ── Loading ───────────────────────────────────────────────── */
+.loading-spinner {
+    text-align: center;
+    padding: 40px;
+    color: #64748b;
+}
+.spinner {
+    width: 36px; height: 36px;
+    border: 3px solid #e2e8f0;
+    border-top-color: #3b82f6;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin: 0 auto 12px;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Empty State ───────────────────────────────────────────── */
+.empty-state { text-align: center; padding: 32px; color: #94a3b8; }
+
+/* ── AI Popup ──────────────────────────────────────────────── */
+.ai-popup-overlay {
+    position: fixed; inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 9999;
+    display: flex; align-items: center; justify-content: center;
+}
+.ai-popup {
+    background: white;
+    border-radius: 18px;
+    padding: 28px 32px;
+    max-width: 440px;
+    width: 100%;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.25);
+}
+.ai-popup h3 { margin: 0 0 8px; color: #1e293b; }
+.ai-config { display: flex; flex-direction: column; gap: 10px; margin: 16px 0; }
+.ai-config label { font-size: 0.85rem; font-weight: 600; color: #475569; }
+.ai-config input { padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 0.9rem; }
+.ai-processing, .ai-success { padding: 10px 14px; border-radius: 8px; font-size: 0.88rem; margin-bottom: 14px; }
+.ai-processing { background: #eff6ff; color: #1d4ed8; }
+.ai-success    { background: #f0fdf4; color: #15803d; }
+.popup-actions { display: flex; gap: 12px; margin-top: 18px; }
+.btn-primary {
+    flex: 1; background: linear-gradient(135deg, #3b82f6, #6366f1);
+    color: white; border: none; border-radius: 10px;
+    padding: 10px; font-weight: 700; cursor: pointer;
+}
+.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
+.btn-secondary {
+    flex: 1; background: #f1f5f9; color: #475569;
+    border: none; border-radius: 10px; padding: 10px; font-weight: 600; cursor: pointer;
+}

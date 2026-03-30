@@ -1,0 +1,244 @@
+@page "/import-questions"
+@using DevExpress.ExpressApp
+@using ICTU.StudentAssessment.Module.BusinessObjects
+@inject IObjectSpaceFactory ObjectSpaceFactory
+
+<div class="import-page">
+    <div class="import-header">
+        <h2>📝 Import Ngân hàng câu hỏi</h2>
+        <p>Upload file CSV với danh sách câu hỏi — hỗ trợ trắc nghiệm, đúng/sai, tự luận.</p>
+        <a class="btn-back" href="javascript:history.back()">← Quay lại</a>
+    </div>
+
+    <div class="format-guide">
+        <h4>📋 Định dạng CSV:</h4>
+        <code>CourseCode,QuestionText,Type,OptionA,OptionB,OptionC,OptionD,CorrectAnswer,Explanation,Difficulty</code>
+        <p><strong>Type:</strong> MC (Trắc nghiệm) | TF (Đúng/Sai) | SA (Ngắn) | ES (Tự luận)<br/>
+        <strong>Difficulty:</strong> Easy | Medium | Hard | VeryHard<br/>
+        <strong>CorrectAnswer:</strong> A / B / C / D hoặc True/False</p>
+        <pre>IT301,Java là ngôn ngữ lập trình hướng đối tượng?,TF,Đúng,Sai,,,True,Java hoàn toàn hỗ trợ OOP,Easy
+IT301,Kết quả của 10%3 là bao nhiêu?,MC,1,2,3,4,A,Toán tử modulo,Medium</pre>
+        <a href="/template-questions.csv" download class="template-btn">⬇ Tải file mẫu</a>
+    </div>
+
+    <!-- Course filter -->
+    <div class="course-filter">
+        <label>🎯 Lọc theo học phần (tùy chọn — để trống để import tất cả):</label>
+        <select @bind="_filterCourse">
+            <option value="">-- Tất cả --</option>
+            @foreach (var c in _courses)
+            {
+                <option value="@c.CourseCode">@c.CourseCode — @c.CourseName</option>
+            }
+        </select>
+    </div>
+
+    <div class="upload-section">
+        <label class="file-drop-zone" for="qFile">
+            📂 Kéo thả file CSV vào đây, hoặc click để chọn
+            <InputFile id="qFile" OnChange="HandleFileSelected" accept=".csv,.txt" />
+        </label>
+        @if (!string.IsNullOrEmpty(_fileName))
+        {
+            <p class="file-name">📄 <strong>@_fileName</strong></p>
+        }
+    </div>
+
+    <div class="paste-section">
+        <label>✏️ Hoặc dán CSV trực tiếp:</label>
+        <textarea @bind="_csvContent" rows="8" placeholder="IT301,Câu hỏi...,MC,A,B,C,D,A,Giải thích,Medium"></textarea>
+    </div>
+
+    <div class="import-options">
+        <label><input type="checkbox" @bind="_hasHeader" /> Dòng đầu là tiêu đề</label>
+        <label><input type="checkbox" @bind="_markAsAI" /> Đánh dấu là "Do AI tạo"</label>
+    </div>
+
+    <div class="import-actions">
+        <button class="btn-preview" @onclick="Preview" disabled="@(_csvContent.Length < 3)">👁 Xem trước</button>
+        <button class="btn-import" @onclick="ExecuteImport" disabled="@(_importing || _csvContent.Length < 3)">
+            @(_importing ? "⏳ Đang import..." : "📤 Import câu hỏi")
+        </button>
+    </div>
+
+    @if (_previewRows.Any())
+    {
+        <div class="preview-table">
+            <h4>👁 Xem trước (@_previewRows.Count câu hỏi)</h4>
+            <table>
+                <thead><tr><th>Học phần</th><th>Câu hỏi</th><th>Loại</th><th>Đáp án</th><th>Độ khó</th></tr></thead>
+                <tbody>
+                    @foreach (var r in _previewRows.Take(10))
+                    {
+                        <tr>
+                            <td>@r.CourseCode</td>
+                            <td style="max-width:300px">@r.Text</td>
+                            <td>@r.Type</td>
+                            <td><strong>@r.Correct</strong></td>
+                            <td>@r.Level</td>
+                        </tr>
+                    }
+                    @if (_previewRows.Count > 10)
+                    { <tr><td colspan="5" class="more-rows">... và @(_previewRows.Count-10) câu nữa</td></tr> }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(_resultMsg))
+    {
+        <div class="result-box @(_hasError ? "error" : "success")">@_resultMsg</div>
+    }
+</div>
+
+@code {
+    private string _csvContent = "", _fileName = "", _resultMsg = "", _filterCourse = "";
+    private bool _hasHeader = false, _markAsAI = false, _importing, _hasError;
+    private List<QuestionRow> _previewRows = new();
+    private List<(string CourseCode, string CourseName)> _courses = new();
+
+    protected override void OnInitialized()
+    {
+        try
+        {
+            using var os = ObjectSpaceFactory.CreateObjectSpace(typeof(Course));
+            _courses = os.GetObjects<Course>()
+                .Select(c => (c.CourseCode ?? "", c.CourseName))
+                .Where(c => !string.IsNullOrEmpty(c.Item1))
+                .ToList();
+        }
+        catch { }
+    }
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        _fileName = e.File.Name;
+        using var reader = new System.IO.StreamReader(e.File.OpenReadStream(maxAllowedSize: 10_000_000));
+        _csvContent = await reader.ReadToEndAsync();
+        Preview();
+    }
+
+    private void Preview()
+    {
+        _previewRows = ParseRows(_csvContent);
+        StateHasChanged();
+    }
+
+    private List<QuestionRow> ParseRows(string csv)
+    {
+        var rows = new List<QuestionRow>();
+        var lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        int start = _hasHeader ? 1 : 0;
+        for (int i = start; i < lines.Length; i++)
+        {
+            var c = SplitCsvLine(lines[i].Trim());
+            if (c.Length < 2) continue;
+            rows.Add(new QuestionRow
+            {
+                CourseCode = c.Length > 0 ? c[0] : "",
+                Text       = c.Length > 1 ? c[1] : "",
+                Type       = c.Length > 2 ? c[2] : "MC",
+                OptionA    = c.Length > 3 ? c[3] : "",
+                OptionB    = c.Length > 4 ? c[4] : "",
+                OptionC    = c.Length > 5 ? c[5] : "",
+                OptionD    = c.Length > 6 ? c[6] : "",
+                Correct    = c.Length > 7 ? c[7] : "",
+                Explain    = c.Length > 8 ? c[8] : "",
+                Level      = c.Length > 9 ? c[9] : "Medium"
+            });
+        }
+        return rows;
+    }
+
+    // Handle quoted CSV fields
+    private static string[] SplitCsvLine(string line)
+    {
+        var result = new List<string>();
+        var sb     = new System.Text.StringBuilder();
+        bool inQ   = false;
+        foreach (char ch in line)
+        {
+            if (ch == '"') { inQ = !inQ; continue; }
+            if (ch == ',' && !inQ) { result.Add(sb.ToString().Trim()); sb.Clear(); continue; }
+            sb.Append(ch);
+        }
+        result.Add(sb.ToString().Trim());
+        return result.ToArray();
+    }
+
+    private async Task ExecuteImport()
+    {
+        _importing = true; _resultMsg = ""; StateHasChanged();
+        await Task.Yield();
+        try
+        {
+            var rows = ParseRows(_csvContent);
+            if (!string.IsNullOrEmpty(_filterCourse))
+                rows = rows.Where(r => r.CourseCode.Equals(_filterCourse, StringComparison.OrdinalIgnoreCase)).ToList();
+
+            using var os = ObjectSpaceFactory.CreateObjectSpace(typeof(QuestionBank));
+            var allCourses = os.GetObjects<Course>().ToList();
+            int added = 0, skipped = 0;
+            foreach (var r in rows.Where(r => !string.IsNullOrEmpty(r.Text)))
+            {
+                var course = allCourses.FirstOrDefault(c =>
+                    c.CourseCode?.Equals(r.CourseCode, StringComparison.OrdinalIgnoreCase) == true);
+                if (course == null) { skipped++; continue; }
+
+                var q = os.CreateObject<QuestionBank>();
+                q.CourseId    = course.ID;
+                q.QuestionText = r.Text;
+                q.QuestionType = ParseType(r.Type);
+                q.Difficulty   = ParseLevel(r.Level);
+                q.CorrectAnswer = r.Correct;
+                q.Explanation  = r.Explain;
+                q.IsAIGenerated = _markAsAI;
+
+                // Build options JSON
+                var opts = new List<string>();
+                if (!string.IsNullOrEmpty(r.OptionA)) opts.Add("A. " + r.OptionA);
+                if (!string.IsNullOrEmpty(r.OptionB)) opts.Add("B. " + r.OptionB);
+                if (!string.IsNullOrEmpty(r.OptionC)) opts.Add("C. " + r.OptionC);
+                if (!string.IsNullOrEmpty(r.OptionD)) opts.Add("D. " + r.OptionD);
+                q.OptionsJson = System.Text.Json.JsonSerializer.Serialize(opts);
+                added++;
+            }
+            os.CommitChanges();
+            _hasError  = false;
+            _resultMsg = $"✅ Import thành công! Thêm {added} câu hỏi. Bỏ qua {skipped} (không tìm thấy học phần).";
+        }
+        catch (Exception ex) { _hasError = true; _resultMsg = $"❌ Lỗi: {ex.Message}"; }
+        finally { _importing = false; StateHasChanged(); }
+    }
+
+    private static QuestionType ParseType(string t) => t.ToUpper() switch
+    {
+        "TF"  => QuestionType.TrueFalse,
+        "SA"  => QuestionType.ShortAnswer,
+        "ES"  => QuestionType.Essay,
+        "FIB" => QuestionType.FillInTheBlank,
+        _     => QuestionType.MultipleChoice
+    };
+
+    private static DifficultyLevel ParseLevel(string l) => l.ToLower() switch
+    {
+        "easy"     => DifficultyLevel.Easy,
+        "hard"     => DifficultyLevel.Hard,
+        "veryhard" => DifficultyLevel.VeryHard,
+        _          => DifficultyLevel.Medium
+    };
+
+    private record QuestionRow
+    {
+        public string CourseCode { get; init; } = "";
+        public string Text    { get; init; } = "";
+        public string Type    { get; init; } = "MC";
+        public string OptionA { get; init; } = "";
+        public string OptionB { get; init; } = "";
+        public string OptionC { get; init; } = "";
+        public string OptionD { get; init; } = "";
+        public string Correct { get; init; } = "";
+        public string Explain { get; init; } = "";
+        public string Level   { get; init; } = "Medium";
+    }
+}

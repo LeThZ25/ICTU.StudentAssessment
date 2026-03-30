@@ -1,0 +1,289 @@
+@page "/lecturerdashboard"
+@using DevExpress.ExpressApp
+@using ICTU.StudentAssessment.Module.BusinessObjects
+@using ICTU.StudentAssessment.Module.Services
+@inject IAIAgentService AIService
+@inject IObjectSpaceFactory ObjectSpaceFactory
+@inject NavigationManager NavigationManager
+
+<head>
+    <link rel="stylesheet" href="/css/dashboard.css" />
+</head>
+
+<div class="lecturer-dashboard">
+    <!-- ── Header ─────────────────────────────────────────────────────── -->
+    <div class="dashboard-header">
+        <div class="welcome-text">
+            <h2>👋 Xin chào, @_userName!</h2>
+            <p>Hệ thống Quản lý &amp; Đánh giá Sinh viên — ICTU</p>
+        </div>
+        <div class="current-time">@_now.ToString("HH:mm — dd/MM/yyyy")</div>
+    </div>
+
+    <!-- ── Stat Cards ─────────────────────────────────────────────────── -->
+    <div class="stat-cards">
+        <div class="stat-card blue">
+            <div class="stat-icon">📚</div>
+            <div class="stat-value">@_courseCount</div>
+            <div class="stat-label">Học phần đang dạy</div>
+        </div>
+        <div class="stat-card orange">
+            <div class="stat-icon">⏳</div>
+            <div class="stat-value">@_pendingCount</div>
+            <div class="stat-label">Bài thi chờ duyệt</div>
+        </div>
+        <div class="stat-card red">
+            <div class="stat-icon">⚠️</div>
+            <div class="stat-value">@_atRiskCount</div>
+            <div class="stat-label">Sinh viên cần chú ý</div>
+        </div>
+        <div class="stat-card green">
+            <div class="stat-icon">✅</div>
+            <div class="stat-value">@_gradedCount</div>
+            <div class="stat-label">Bài đã chấm tháng này</div>
+        </div>
+    </div>
+
+    <!-- ── My Courses ─────────────────────────────────────────────────── -->
+    <section class="section-title">
+        <h3>📖 Học phần của tôi</h3>
+    </section>
+
+    @if (_isLoading)
+    {
+        <div class="loading-spinner">
+            <div class="spinner"></div>
+            <p>Đang tải...</p>
+        </div>
+    }
+    else
+    {
+        <div class="course-grid">
+            @foreach (var course in _courses)
+            {
+                <div class="course-card">
+                    <div class="course-card-header" style="background: @course.Color">
+                        <span class="course-code">@course.CourseCode</span>
+                    </div>
+                    <div class="course-card-body">
+                        <h4>@course.CourseName</h4>
+                        <p class="course-semester">Học kỳ hiện tại</p>
+                        <div class="course-stats">
+                            <span>📝 @course.AssessmentCount bài thi</span>
+                            <span>👥 @course.StudentCount sinh viên</span>
+                        </div>
+                    </div>
+                    <div class="course-card-footer">
+                        <button class="btn-ai" @onclick="() => ShowAIPopup(course)">✨ AI Câu hỏi</button>
+                        <span class="course-status @(course.AssessmentCount > 0 ? "active" : "inactive")">
+                            @(course.AssessmentCount > 0 ? "Đang hoạt động" : "Chưa có bài thi")
+                        </span>
+                    </div>
+                </div>
+            }
+            @if (!_courses.Any())
+            {
+                <div class="empty-state"><p>📭 Chưa có học phần nào.</p></div>
+            }
+        </div>
+
+        <!-- ── Recent Assessments ──────────────────────────────────────── -->
+        <section class="section-title" style="margin-top:28px">
+            <h3>🎯 Bài kiểm tra gần đây</h3>
+        </section>
+        <div class="recent-assessments">
+            @foreach (var a in _assessments)
+            {
+                <div class="assessment-row">
+                    <div class="a-title">@a.Title</div>
+                    <div class="a-course">@a.Course</div>
+                    <div class="a-status">@StatusBadge(a.Status)</div>
+                    <div class="a-date">@a.Date.ToString("dd/MM")</div>
+                </div>
+            }
+            @if (!_assessments.Any())
+            {
+                <div class="empty-state"><p>Chưa có bài kiểm tra nào.</p></div>
+            }
+        </div>
+    }
+</div>
+
+<!-- ── AI Popup ─────────────────────────────────────────────────────────── -->
+@if (_showAI)
+{
+    <div class="ai-popup-overlay" @onclick="() => _showAI = false">
+        <div class="ai-popup" @onclick:stopPropagation="true">
+            <h3>✨ AI Gemini Tạo câu hỏi</h3>
+            <p>Học phần: <strong>@_aiCourse?.CourseName</strong></p>
+            <div class="ai-config">
+                <label>Số câu hỏi</label>
+                <input type="number" @bind="_aiCount" min="1" max="20" style="width:80px" />
+                <label>Chủ đề (để trống = tự động)</label>
+                <input type="text" @bind="_aiTopic" placeholder="VD: Lập trình hướng đối tượng..." />
+            </div>
+            @if (_aiWorking) { <div class="ai-processing">⏳ Gemini đang tạo câu hỏi, vui lòng chờ...</div> }
+            @if (_aiMsg != "") { <div class="ai-success">@_aiMsg</div> }
+            <div class="popup-actions">
+                <button class="btn-primary" @onclick="RunAI" disabled="@_aiWorking">✨ Tạo ngay</button>
+                <button class="btn-secondary" @onclick="() => _showAI = false">Đóng</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    private string _userName = "Giảng viên";
+    private DateTime _now = DateTime.Now;
+    private bool _isLoading = true;
+    private int _courseCount, _pendingCount, _atRiskCount, _gradedCount;
+    private List<CourseVM> _courses = new();
+    private List<AssessmentVM> _assessments = new();
+    // AI state
+    private bool _showAI, _aiWorking;
+    private int _aiCount = 5;
+    private string _aiTopic = "", _aiMsg = "";
+    private CourseVM? _aiCourse;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Task.Run(LoadData);
+    }
+
+    private void LoadData()
+    {
+        try
+        {
+            var userName = DevExpress.ExpressApp.SecuritySystem.CurrentUserName?.ToLower() ?? "";
+            using var os = ObjectSpaceFactory.CreateObjectSpace(typeof(Assessment));
+            
+            var lecturer = os.FirstOrDefault<Lecturer>(l => l.Email != null && l.Email.ToLower() == userName);
+            if (lecturer != null)
+            {
+                _userName = lecturer.FullName;
+            }
+
+            // Filter assessments by lecturer (or see all if admin)
+            var assessmentsQuery = os.GetObjectsQuery<Assessment>().AsQueryable();
+            var resultsQuery = os.GetObjectsQuery<AssessmentResult>().AsQueryable();
+            var coursesQuery = os.GetObjectsQuery<Course>().AsQueryable();
+
+            if (lecturer != null)
+            {
+                assessmentsQuery = assessmentsQuery.Where(a => a.LecturerId == lecturer.ID);
+                var lecturerCourseIds = os.GetObjectsQuery<CourseAssignment>()
+                    .Where(ca => ca.LecturerId == lecturer.ID)
+                    .Select(ca => ca.CourseId)
+                    .ToList();
+                coursesQuery = coursesQuery.Where(c => lecturerCourseIds.Contains(c.ID));
+            }
+
+            var assessments = assessmentsQuery.OrderByDescending(a => a.CreatedDate).ToList();
+            
+            _pendingCount = assessments.Count(a => a.Status == AssessmentStatus.Draft || a.Status == AssessmentStatus.PendingApproval);
+            _gradedCount  = assessments.Count(a => a.Status == AssessmentStatus.Graded && a.CreatedDate >= DateTime.Now.AddDays(-30));
+
+            var courseIds = assessments.Select(a => a.CourseId).Distinct().ToList();
+            _courseCount = coursesQuery.Count();
+
+            var results = resultsQuery.ToList();
+            if (lecturer != null) 
+            {
+                // Only count at-risk students for the lecturer's assessments
+                var lecturerAssessmentIds = assessments.Select(a => a.ID).ToList();
+                _atRiskCount = results.Count(r => r.Assessment != null && lecturerAssessmentIds.Contains(r.AssessmentId) && r.Score < r.Assessment.PassingScore);
+            }
+            else
+            {
+                _atRiskCount = results.Count(r => r.Assessment != null && r.Score < r.Assessment.PassingScore);
+            }
+
+            var allCourses = coursesQuery.ToList();
+            var palette = new[]{"#3B82F6","#8B5CF6","#EC4899","#F59E0B","#10B981","#EF4444","#06B6D4"};
+            _courses = allCourses.Take(8).Select((c, i) => new CourseVM
+            {
+                CourseId      = c.ID,
+                CourseName    = c.CourseName,
+                CourseCode    = c.CourseCode ?? "N/A",
+                Color         = palette[i % palette.Length],
+                AssessmentCount = assessments.Count(a => a.CourseId == c.ID),
+                StudentCount  = results.Count(r => r.Assessment?.CourseId == c.ID)
+            }).ToList();
+
+            _assessments = assessments.Take(6).Select(a => new AssessmentVM
+            {
+                Title  = a.Title,
+                Course = a.Course?.CourseName ?? "",
+                Status = a.Status,
+                Date   = a.CreatedDate
+            }).ToList();
+        }
+        catch { /* Handle gracefully */ }
+        _isLoading = false;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private void ShowAIPopup(CourseVM c)
+    {
+        _aiCourse = c; _aiMsg = ""; _showAI = true;
+    }
+
+    private async Task RunAI()
+    {
+        if (_aiCourse == null) return;
+        _aiWorking = true; _aiMsg = ""; StateHasChanged();
+        try
+        {
+            var questions = await AIService.GenerateQuestionsAsync(
+                _aiCourse.CourseName, "", string.IsNullOrEmpty(_aiTopic) ? _aiCourse.CourseName : _aiTopic,
+                DifficultyLevel.Medium, QuestionType.MultipleChoice, _aiCount);
+
+            using var os = ObjectSpaceFactory.CreateObjectSpace(typeof(QuestionBank));
+            foreach (var q in questions)
+            {
+                var obj = os.CreateObject<QuestionBank>();
+                obj.CourseId     = _aiCourse.CourseId;
+                obj.QuestionText  = q.QuestionText;
+                obj.QuestionType  = q.QuestionType;
+                obj.OptionsJson   = q.OptionsJson;
+                obj.CorrectAnswer = q.CorrectAnswer;
+                obj.Explanation   = q.Explanation;
+                obj.Difficulty    = q.Difficulty;
+                obj.IsAIGenerated = true;
+            }
+            os.CommitChanges();
+            _aiMsg = $"✅ Đã tạo {questions.Count} câu hỏi và lưu vào Ngân hàng câu hỏi!";
+            await Task.Run(LoadData);
+        }
+        catch (Exception ex) { _aiMsg = $"❌ Lỗi: {ex.Message}"; }
+        finally { _aiWorking = false; StateHasChanged(); }
+    }
+
+    private static string StatusBadge(AssessmentStatus s) => s switch
+    {
+        AssessmentStatus.Draft           => "📝 Nháp",
+        AssessmentStatus.PendingApproval => "⏳ Chờ duyệt",
+        AssessmentStatus.Published       => "✅ Phát hành",
+        AssessmentStatus.InProgress      => "▶ Đang thi",
+        AssessmentStatus.Graded          => "🏆 Đã chấm",
+        AssessmentStatus.Archived        => "📦 Lưu trữ",
+        _                                => s.ToString()
+    };
+
+    public record CourseVM
+    {
+        public Guid CourseId { get; init; }
+        public string CourseName { get; init; } = "";
+        public string CourseCode { get; init; } = "";
+        public string Color { get; init; } = "#3B82F6";
+        public int AssessmentCount { get; init; }
+        public int StudentCount { get; init; }
+    }
+    public record AssessmentVM
+    {
+        public string Title  { get; init; } = "";
+        public string Course { get; init; } = "";
+        public AssessmentStatus Status { get; init; }
+        public DateTime Date  { get; init; }
+    }
+}

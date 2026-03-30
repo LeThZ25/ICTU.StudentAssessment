@@ -1,0 +1,9 @@
+<Solution>
+  <Configurations>
+    <BuildType Name="Debug" />
+    <BuildType Name="EasyTest" />
+    <BuildType Name="Release" />
+  </Configurations>
+  <Project Path="ICTU.StudentAssessment/ICTU.StudentAssessment.Blazor.Server/ICTU.StudentAssessment.Blazor.Server.csproj" />
+  <Project Path="ICTU.StudentAssessment/ICTU.StudentAssessment.Module/ICTU.StudentAssessment.Module.csproj" />
+</Solution>

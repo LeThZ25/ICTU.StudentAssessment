@@ -1,0 +1,187 @@
+@page "/import-lecturers"
+@using DevExpress.ExpressApp
+@using ICTU.StudentAssessment.Module.BusinessObjects
+@inject IObjectSpaceFactory ObjectSpaceFactory
+@inject NavigationManager Nav
+
+<div class="import-page">
+    <div class="import-header">
+        <h2>👨‍🏫 Import Danh sách Giảng viên</h2>
+        <p>Thêm giảng viên hàng loạt từ file CSV — tự động tạo tài khoản + phân công học phần.</p>
+        <a class="btn-back" href="javascript:history.back()">← Quay lại</a>
+    </div>
+
+    <div class="format-guide">
+        <h4>📋 Định dạng CSV:</h4>
+        <code>EmployeeCode,FullName,Email,Department,Title,Degree,Phone,CourseCodes</code>
+        <p>CourseCodes: mã các học phần cách nhau bằng <code>|</code> (VD: IT301|IT302) — để trống nếu chưa phân công</p>
+        <pre>GV001,Nguyễn Văn An,an@ictu.edu.vn,CNTT,Giảng viên,ThS,0912345678,IT301|IT302
+GV002,Trần Thị Bình,binh@ictu.edu.vn,CNTT,Giảng viên chính,TS,0923456789,IT401</pre>
+    </div>
+
+    <div class="upload-section">
+        <label class="file-drop-zone" for="csvFileLec">
+            📂 Kéo thả file CSV vào đây, hoặc click để chọn
+            <InputFile id="csvFileLec" OnChange="HandleFileSelected" accept=".csv,.txt" />
+        </label>
+        @if (!string.IsNullOrEmpty(_fileName))
+        {
+            <p class="file-name">📄 <strong>@_fileName</strong></p>
+        }
+    </div>
+
+    <div class="paste-section">
+        <label>✏️ Hoặc dán CSV trực tiếp:</label>
+        <textarea @bind="_csvContent" rows="8" placeholder="GV001,Nguyễn Văn An,an@ictu.edu.vn,CNTT,..."></textarea>
+    </div>
+
+    <div class="import-options">
+        <label><input type="checkbox" @bind="_skipDuplicates" /> Bỏ qua GV đã tồn tại (theo email)</label>
+        <label><input type="checkbox" @bind="_hasHeader" /> Dòng đầu là tiêu đề</label>
+        <label><input type="checkbox" @bind="_autoAssignCourses" /> Tự động phân công học phần (nếu có CourseCodes)</label>
+    </div>
+
+    <div class="import-actions">
+        <button class="btn-preview" @onclick="Preview" disabled="@(_csvContent.Length < 3)">👁 Xem trước</button>
+        <button class="btn-import" @onclick="ExecuteImport" disabled="@(_importing || _csvContent.Length < 3)">
+            @(_importing ? "⏳ Đang import..." : "📤 Import ngay")
+        </button>
+    </div>
+
+    @if (_previewRows.Any())
+    {
+        <div class="preview-table">
+            <h4>👁 Xem trước (@_previewRows.Count giảng viên)</h4>
+            <table>
+                <thead><tr><th>Mã GV</th><th>Họ tên</th><th>Email</th><th>Khoa/BM</th><th>Chức danh</th><th>Học phần</th></tr></thead>
+                <tbody>
+                    @foreach (var r in _previewRows.Take(10))
+                    {
+                        <tr>
+                            <td>@r.Code</td><td>@r.Name</td><td>@r.Email</td>
+                            <td>@r.Dept</td><td>@r.Title</td><td>@r.CourseCodes</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(_resultMsg))
+    {
+        <div class="result-box @(_hasError ? "error" : "success")">@((MarkupString)_resultMsg)</div>
+    }
+</div>
+
+@code {
+    private string _csvContent = "", _fileName = "", _resultMsg = "";
+    private bool _skipDuplicates = true, _hasHeader = false, _autoAssignCourses = true;
+    private bool _importing, _hasError;
+    private List<LecturerRow> _previewRows = new();
+
+    private async Task HandleFileSelected(InputFileChangeEventArgs e)
+    {
+        _fileName = e.File.Name;
+        using var reader = new System.IO.StreamReader(e.File.OpenReadStream(maxAllowedSize: 5_000_000));
+        _csvContent = await reader.ReadToEndAsync();
+        Preview();
+    }
+
+    private void Preview()
+    {
+        _previewRows = ParseRows(_csvContent);
+        StateHasChanged();
+    }
+
+    private List<LecturerRow> ParseRows(string csv)
+    {
+        var rows = new List<LecturerRow>();
+        var lines = csv.Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        int start = _hasHeader ? 1 : 0;
+        for (int i = start; i < lines.Length; i++)
+        {
+            var cols = lines[i].Trim().Split(',');
+            rows.Add(new LecturerRow
+            {
+                Code        = cols.Length > 0 ? cols[0].Trim() : "",
+                Name        = cols.Length > 1 ? cols[1].Trim() : "",
+                Email       = cols.Length > 2 ? cols[2].Trim() : "",
+                Dept        = cols.Length > 3 ? cols[3].Trim() : "",
+                Title       = cols.Length > 4 ? cols[4].Trim() : "",
+                Degree      = cols.Length > 5 ? cols[5].Trim() : "",
+                Phone       = cols.Length > 6 ? cols[6].Trim() : "",
+                CourseCodes = cols.Length > 7 ? cols[7].Trim() : ""
+            });
+        }
+        return rows;
+    }
+
+    private async Task ExecuteImport()
+    {
+        _importing = true; _resultMsg = ""; StateHasChanged();
+        await Task.Yield();
+        try
+        {
+            var rows = ParseRows(_csvContent);
+            using var os = ObjectSpaceFactory.CreateObjectSpace(typeof(Lecturer));
+            var existing = os.GetObjects<Lecturer>().Select(l => l.Email.ToLower()).ToHashSet();
+            var allCourses = os.GetObjects<Course>().ToList();
+
+            int added = 0, skipped = 0, assigned = 0;
+            foreach (var r in rows.Where(r => !string.IsNullOrEmpty(r.Name)))
+            {
+                if (_skipDuplicates && existing.Contains(r.Email.ToLower())) { skipped++; continue; }
+                var lec = os.CreateObject<Lecturer>();
+                lec.EmployeeCode = r.Code;
+                lec.FullName     = r.Name;
+                lec.Email        = r.Email;
+                lec.Department   = r.Dept;
+                lec.Title        = r.Title;
+                lec.Degree       = r.Degree;
+                lec.Phone        = r.Phone;
+                lec.IsActive     = true;
+                lec.CreatedDate  = DateTime.Now;
+
+                // Auto-assign courses
+                if (_autoAssignCourses && !string.IsNullOrEmpty(r.CourseCodes))
+                {
+                    var codes = r.CourseCodes.Split('|');
+                    foreach (var code in codes)
+                    {
+                        var course = allCourses.FirstOrDefault(c =>
+                            c.CourseCode?.Equals(code.Trim(), StringComparison.OrdinalIgnoreCase) == true);
+                        if (course != null)
+                        {
+                            var ca = os.CreateObject<CourseAssignment>();
+                            ca.LecturerId = lec.ID;
+                            ca.CourseId   = course.ID;
+                            assigned++;
+                        }
+                    }
+                }
+                added++;
+            }
+            os.CommitChanges();
+            _hasError  = false;
+            _resultMsg = $"✅ Thành công!<br/>• Thêm {added} giảng viên<br/>• Bỏ qua {skipped} trùng<br/>• Phân công {assigned} học phần";
+        }
+        catch (Exception ex)
+        {
+            _hasError  = true;
+            _resultMsg = $"❌ Lỗi: {ex.Message}";
+        }
+        finally { _importing = false; StateHasChanged(); }
+    }
+
+    private record LecturerRow
+    {
+        public string Code { get; init; } = "";
+        public string Name { get; init; } = "";
+        public string Email { get; init; } = "";
+        public string Dept { get; init; } = "";
+        public string Title { get; init; } = "";
+        public string Degree { get; init; } = "";
+        public string Phone { get; init; } = "";
+        public string CourseCodes { get; init; } = "";
+    }
+}

@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Application>
+  <Options UIType="TabbedMDI"
+         FormStyle="Ribbon"
+         RestoreTabbedMdiLayout="True"
+         ShowTabImage="True"
+	 VirtualScrollingEnabled="True">
+  </Options>
+  <NavigationItems NavigationStyle="Accordion">
+    <Items>
+      <Item Id="Dashboard" Index="0" Caption="🏠 Trang chính" IsNewNode="True">
+        <Items>
+          <Item Id="DashboardNavigationItem_ListView" ViewId="DashboardNavigationItem_ListView" ObjectKey="" IsNewNode="True" />
+        </Items>
+      </Item>
+      <Item Id="Assessments" Caption="📝 Bài thi &amp; Hỏi đáp" Index="1" />
+      <Item Id="Academic" Caption="📚 Đào tạo" Index="2" />
+      <Item Id="Personnel" Caption="👨‍🏫 Nhân sự" Index="3" />
+      <Item Id="Results" Caption="🏆 Kết quả thi" Index="4" />
+      <Item Id="Reports" Caption="📊 Báo cáo" Index="5" />
+    </Items>
+  </NavigationItems>
+
+  <!--
+  ══════════════════════════════════════════════════════════════════════
+   QoL #6 — Inline Edit (AllowEdit=True) cho màn hình danh sách kết quả
+   Giảng viên có thể sửa điểm trực tiếp trên lưới mà không cần mở từng record
+  ══════════════════════════════════════════════════════════════════════
+  -->
+  <Views>
+    <ListView Id="AssessmentResult_ListView"
+              AllowEdit="True"
+              NewItemRowPosition="None" />
+
+    <!--
+    QoL #7 — Quick Filter Bar cho Assessment và AssessmentResult
+    Các tab lọc nhanh hiển thị ngay trên đầu danh sách
+    -->
+    <ListView Id="Assessment_ListView">
+      <Filters CurrentFilterId="All">
+        <Filter Id="All"        Caption="📋 Tất cả"          IsCurrentFilter="True" />
+        <Filter Id="Draft"      Caption="📝 Nháp"             Criteria="Status = 'Draft'" />
+        <Filter Id="Published"  Caption="✅ Đã phát hành"     Criteria="Status = 'Published'" />
+        <Filter Id="InProgress" Caption="▶ Đang diễn ra"     Criteria="Status = 'InProgress'" />
+        <Filter Id="Graded"     Caption="🏆 Đã chấm"          Criteria="Status = 'Graded'" />
+        <Filter Id="Archived"   Caption="📦 Lưu trữ"          Criteria="Status = 'Archived'" />
+        <Filter Id="PendingAI"  Caption="⏳ Chờ AI duyệt"     Criteria="Status = 'Graded' And IsAIFeedbackApproved = False" />
+      </Filters>
+    </ListView>
+
+    <ListView Id="AssessmentResult_AssessmentResults_ListView">
+      <Filters CurrentFilterId="All">
+        <Filter Id="All"        Caption="📋 Tất cả"          IsCurrentFilter="True" />
+        <Filter Id="PendingAI"  Caption="⏳ Chờ AI duyệt"     Criteria="IsAIFeedbackApproved = False" />
+      </Filters>
+    </ListView>
+
+    <!-- Clean up Assessment Detail View -->
+    <DetailView Id="Assessment_DetailView">
+      <Items>
+        <PropertyEditor Id="CourseId" Removed="True" />
+        <PropertyEditor Id="LecturerId" Removed="True" />
+      </Items>
+    </DetailView>
+  </Views>
+</Application>
